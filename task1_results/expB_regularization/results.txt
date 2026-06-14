@@ -1,0 +1,12 @@
+==================================================
+  Experiment B Results Summary
+==================================================
+
+Configuration                               Best Val Acc
+-------------------------------------------------------
+No Regularization                                90.02%
+L2 Weight Decay                                  90.33%
+L1 Regularization (λ=1e-5)                       90.52%
+CrossEntropyLoss + LabelSmoothing                90.54%
+-------------------------------------------------------
+🏆 最佳: CrossEntropyLoss + LabelSmoothing → 90.54%

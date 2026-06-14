@@ -1,0 +1,39 @@
+======================================================================
+  Maximum Difference in Gradient over Distance
+  (Gradient Lipschitz / Local Smoothness Analysis)
+======================================================================
+
+Reference: Santurkar et al., NeurIPS 2018
+Metric: max_{||δ||=ε} ||g(θ+δ) - g(θ)|| / ||δ||
+Smaller values indicate a smoother, more predictable gradient field.
+
+Perturbation scales (ε): 1.00e-04, 5.00e-04, 1.00e-03, 5.00e-03, 1.00e-02, 5.00e-02, 1.00e-01
+Directions per scale: 5 (random Gaussian)
+Batch used: fixed 256-image subset from training set
+
+----------------------------------------------------------------------
+ε (perturbation norm)     BN Mean Ratio     BN Max Ratio       No BN Mean        No BN Max
+----------------------------------------------------------------------
+1.00e-04                        21.1599          23.6396         166.1786         250.1753
+5.00e-04                         6.8806           8.0626          46.7563          52.9791
+1.00e-03                         3.3768           4.1319          20.8709          21.6254
+5.00e-03                         1.6744           2.0871           4.6605           5.6499
+1.00e-02                         0.7924           1.1401           2.7052           3.5575
+5.00e-02                         0.3832           0.4689           1.2137           1.7308
+1.00e-01                         0.2584           0.3816           0.9592           1.3004
+----------------------------------------------------------------------
+
+  Aggregate Statistics:
+  BN    — Mean over ε of mean ratio: 4.9322 ± 6.9677
+  BN    — Worst-case (max over all ε, directions): 23.6396
+  No BN — Mean over ε of mean ratio: 34.7635 ± 55.8173
+  No BN — Worst-case (max over all ε, directions): 250.1753
+
+  BN reduces mean gradient Lipschitz by: 85.8%
+  BN reduces worst-case gradient Lipschitz by: 90.6%
+
+  Interpretation:
+  A smaller gradient Lipschitz ratio means the gradient changes
+  less over the same parameter distance. This makes the first-order
+  Taylor approximation more reliable, which directly benefits
+  gradient-based optimization. BN significantly improves this property.

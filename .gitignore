@@ -1,0 +1,31 @@
+# Model weights — too large for GitHub, upload to cloud drive instead
+*.pth
+
+# Downloaded datasets
+cifar-10-python.tar.gz
+cifar-10-batches-py/
+
+# Python cache
+__pycache__/
+*.pyc
+*.pyo
+
+# LaTeX build artifacts
+*.aux
+*.log
+*.out
+*.toc
+*.fdb_latexmk
+*.fls
+*.xdv
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# ZIP archives
+*.zip
+
+# Jupyter checkpoints
+.ipynb_checkpoints/
+Project1-2026/

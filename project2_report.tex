@@ -1,0 +1,698 @@
+\documentclass[11pt,a4paper]{ctexart}
+
+\usepackage[a4paper,margin=1in]{geometry}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{longtable}
+\usepackage{tabularx}
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage{float}
+\usepackage{subcaption}
+\usepackage{multirow}
+\usepackage{enumitem}
+\usepackage{hyperref}
+\usepackage{xcolor}
+\usepackage{caption}
+\usepackage{fancyhdr}
+\usepackage{setspace}
+\usepackage{url}
+
+\hypersetup{
+  colorlinks=true,
+  linkcolor=blue!60!black,
+  urlcolor=blue!60!black,
+  citecolor=blue!60!black
+}
+
+\setlength{\headheight}{14pt}
+\pagestyle{fancy}
+\fancyhf{}
+\lhead{Project 2: Neural Network and Deep Learning}
+\rhead{\thepage}
+
+\captionsetup{font=small,labelfont=bf}
+\setlist[itemize]{leftmargin=2em}
+\setlist[enumerate]{leftmargin=2em}
+\renewcommand{\arraystretch}{1.15}
+\graphicspath{{./}}
+
+\title{\textbf{Project 2: Neural Network and Deep Learning}\\[6pt]\large CIFAR-10 Classification and Batch Normalization Analysis}
+\author{姓名：请填写 \quad 学号：请填写}
+\date{June 2026}
+
+\begin{document}
+
+\maketitle
+\thispagestyle{empty}
+
+\begin{center}
+\begin{tabular}{p{0.18\linewidth} p{0.74\linewidth}}
+代码仓库链接： & \textit{Fill in an accessible GitHub URL here.} \\
+数据集链接： & \url{https://www.cs.toronto.edu/~kriz/cifar.html} \\
+模型权重链接： & \textit{Fill in an accessible model-weight URL here.} \\
+\end{tabular}
+\end{center}
+
+\vspace{0.5em}
+\noindent\textbf{提交说明：}根据作业要求，最终提交的 PDF 必须包含姓名、学号、代码链接、数据集链接和模型权重链接。上面的占位内容在提交前需要替换为真实信息。
+
+\tableofcontents
+\newpage
+
+\section{数据集与预处理}
+
+本项目的两个任务均基于 \textbf{CIFAR-10} 数据集完成。该数据集包含 60,000 张彩色图像，图像分辨率为 $32 \times 32 \times 3$，共 10 个类别；其中 50,000 张构成训练集，10,000 张构成官方测试集。由于其规模适中、类别清晰且训练成本较低，CIFAR-10 已成为卷积神经网络结构设计与优化研究中的经典基准数据集。
+
+本文采用的预处理流程如下：
+\begin{itemize}
+  \item \texttt{ToTensor()}
+  \item \texttt{Normalize(mean=[0.5, 0.5, 0.5], std=[0.5, 0.5, 0.5])}
+\end{itemize}
+
+上述归一化将像素值线性映射到近似 $[-1,1]$ 区间，有助于控制输入尺度、改善梯度传播并提高训练稳定性。
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.62\linewidth]{PJ2_2026/PJ2_2026/pic/CIFAR-10.png}
+  \caption{CIFAR-10 dataset examples.}
+\end{figure}
+
+\section{Part I: Task 1 --- Train a Network on CIFAR-10}
+
+\subsection{作业要求与本文对应关系}
+
+Task 1 要求设计并训练一个卷积神经网络，报告所构造的网络结构、在数据集上达到的最佳测试误差，并系统比较结构与优化策略的影响。本文内容与作业要求的对应关系如表 \ref{tab:task1_requirements} 所示。
+
+\begin{table}[H]
+  \centering
+  \caption{Mapping between assignment requirements and report content.}
+  \label{tab:task1_requirements}
+  \begin{tabularx}{\linewidth}{>{\raggedright\arraybackslash}p{0.32\linewidth} X}
+    \toprule
+    作业要求 & 本文对应内容 \\
+    \midrule
+    Fully-Connected layer & 分类器中的线性层 \\
+    2D convolutional layer & 各卷积块中的 \texttt{Conv2d} \\
+    2D pooling layer & 各卷积块末尾的 \texttt{MaxPool2d} \\
+    Activations & ReLU / LeakyReLU / GELU / SiLU \\
+    至少一种扩展组件 & BatchNorm 与 Dropout \\
+    Different neurons / filters & Section \ref{subsec:expA} \\
+    Different loss functions / regularization & Section \ref{subsec:expB} \\
+    Different activations & Section \ref{subsec:expC} \\
+    Different optimizers & Section \ref{subsec:expD} \\
+    Reveal insights of the network & 第一层滤波器可视化 \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\subsection{网络结构设计：MyCNN}
+
+Task 1 采用自定义卷积神经网络 \texttt{MyCNN}。整体结构由五个卷积块和一个两层全连接分类器组成。每个卷积块包含两层卷积，并结合 Batch Normalization、非线性激活、最大池化与 Dropout，以兼顾表示能力、训练稳定性和泛化性能。
+
+\begin{table}[H]
+  \centering
+  \caption{Architecture summary of \texttt{MyCNN}.}
+  \begin{tabular}{p{0.13\linewidth} p{0.48\linewidth} p{0.14\linewidth} p{0.14\linewidth}}
+    \toprule
+    模块 & 层结构 & 通道变化 & 尺寸变化 \\
+    \midrule
+    Block 1 & Conv $\rightarrow$ BN $\rightarrow$ Act $\rightarrow$ Conv $\rightarrow$ BN $\rightarrow$ Act $\rightarrow$ MaxPool $\rightarrow$ Dropout & $3 \rightarrow c$ & $32 \rightarrow 16$ \\
+    Block 2 & Same as above & $c \rightarrow 2c$ & $16 \rightarrow 8$ \\
+    Block 3 & Same as above & $2c \rightarrow 4c$ & $8 \rightarrow 4$ \\
+    Block 4 & Same as above & $4c \rightarrow 8c$ & $4 \rightarrow 2$ \\
+    Block 5 & Same as above & $8c \rightarrow 8c$ & $2 \rightarrow 1$ \\
+    Classifier & Flatten $\rightarrow$ Linear$(8c,512)$ $\rightarrow$ Act $\rightarrow$ Dropout $\rightarrow$ Linear$(512,10)$ & -- & -- \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+其中 $c=\texttt{base\_channels}$，默认取 64。该网络满足作业要求中的全部基本组件，并显式使用了 BatchNorm 与 Dropout 作为扩展结构。与直接堆叠浅层卷积相比，这种分块式设计更有利于逐步扩大感受野，并通过归一化与随机失活减轻深层训练中的数值不稳定与过拟合问题。
+
+\subsection{基线设置与评估协议}
+
+基线实验采用如下超参数设置：
+
+\begin{table}[H]
+  \centering
+  \caption{Baseline setting for Task 1.}
+  \begin{tabular}{ll}
+    \toprule
+    超参数 & 取值 \\
+    \midrule
+    \texttt{base\_channels} & 64 \\
+    Activation & ReLU \\
+    BatchNorm & Yes \\
+    Dropout & Yes, rate $=0.3$ \\
+    Optimizer & Adam \\
+    Learning rate & 0.001 \\
+    Regularization & L2 weight decay ($10^{-4}$) \\
+    LR scheduler & CosineAnnealingLR ($T_{\max}=50$) \\
+    Batch size & 128 \\
+    Epochs & 50 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.82\linewidth]{task1_results/training_curves_baseline.png}
+  \caption{Baseline training curves for \texttt{MyCNN}.}
+\end{figure}
+
+需要说明的是，Task 1 当前实现中的 \texttt{val\_loader} 由 \texttt{train=False} 构造，实际对应的是 CIFAR-10 的\textbf{官方测试集}。因此，代码日志中的 \texttt{val\_acc} 在本文中统一解释为\textbf{测试准确率}。从更严格的实验规范出发，更理想的做法是从训练集内部再划分独立验证集，并仅在最终阶段使用测试集；但就当前实现而言，本文报告的最佳结果应理解为官方测试集上的性能。
+
+在该设置下，基线模型的最佳测试准确率约为 \textbf{90.21\%}，说明所构造的 CNN 已具备较强的图像分类能力，可作为后续对照实验的参考起点。
+
+\subsection{Experiment A: Number of Filters / Model Capacity}
+\label{subsec:expA}
+
+本实验考察不同 \texttt{base\_channels} 对模型容量与性能的影响。
+
+\begin{table}[H]
+  \centering
+  \caption{Effect of model width on test accuracy.}
+  \begin{tabular}{ccc}
+    \toprule
+    \texttt{base\_channels} & 参数量（约） & 最优测试准确率 \\
+    \midrule
+    32 & 1.7M & 88.33\% \\
+    64 & 6.8M & 90.21\% \\
+    96 & 15.4M & 90.95\% \\
+    128 & 27.3M & \textbf{91.57\%} \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.8\linewidth]{task1_results/expA_channels/comparison_acc.png}
+  \caption{Comparison of test accuracy under different channel widths.}
+\end{figure}
+
+随着通道数增加，模型表示容量显著提升，测试准确率也呈稳定上升趋势。最宽的配置 \texttt{channels=128} 取得了 \textbf{91.57\%} 的最佳测试准确率，对应的\textbf{最佳测试误差为 8.43\%}。这一结果表明，在当前任务上，网络宽度仍然是限制性能的重要因素。不过，更高精度是以更高参数量为代价获得的；若同时考虑性能与复杂度，\texttt{channels=96} 亦构成较好的折中。
+
+\subsection{Experiment B: Loss Function and Regularization}
+\label{subsec:expB}
+
+本实验比较不同正则化方式与损失设定对泛化性能的影响。
+
+\begin{table}[H]
+  \centering
+  \caption{Effect of regularization strategies.}
+  \begin{tabular}{lc}
+    \toprule
+    设置 & 最优测试准确率 \\
+    \midrule
+    No Regularization & 90.02\% \\
+    L2 Weight Decay & 90.33\% \\
+    L1 Regularization & 90.52\% \\
+    Label Smoothing + L2 & \textbf{90.54\%} \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.8\linewidth]{task1_results/expB_regularization/comparison.png}
+  \caption{Comparison of loss / regularization strategies.}
+\end{figure}
+
+与“无正则化”相比，所有正则化策略都带来了轻微但较稳定的提升，表明当前网络已具有较强的拟合能力，而进一步改善测试性能主要依赖于抑制过度自信预测与控制参数复杂度。其中，\texttt{Label Smoothing + L2} 取得最佳结果，说明软化监督信号并结合权重衰减有助于提升分类边界的平滑性与稳健性。尽管如此，这一组实验的提升幅度整体有限，也说明在本任务中，结构与容量设计的重要性高于损失函数层面的细微调整。
+
+\subsection{Experiment C: Activation Functions}
+\label{subsec:expC}
+
+本实验考察不同激活函数对性能的影响。
+
+\begin{table}[H]
+  \centering
+  \caption{Effect of activation functions.}
+  \begin{tabular}{lc}
+    \toprule
+    激活函数 & 最优测试准确率 \\
+    \midrule
+    ReLU & 90.80\% \\
+    LeakyReLU & 90.44\% \\
+    GELU & \textbf{91.04\%} \\
+    SiLU (Swish) & 90.90\% \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.8\linewidth]{task1_results/expC_activations/comparison.png}
+  \caption{Comparison of activation functions.}
+\end{figure}
+
+实验结果表明，平滑型激活函数整体略优于传统 ReLU。其中，GELU 取得最佳结果，说明其连续且非硬截断的激活形式更有利于梯度传播与细粒度特征建模。SiLU 也表现出与 ReLU 相近甚至略优的结果，而 LeakyReLU 在当前设置下未体现明显优势。这说明激活函数虽然不是决定性能上限的主导因素，但确实会对训练动态和最终测试精度产生可观影响。
+
+\subsection{Experiment D: Optimizers}
+\label{subsec:expD}
+
+本实验比较不同优化器在相同模型和近似训练预算下的表现。
+
+\begin{table}[H]
+  \centering
+  \caption{Effect of optimizers.}
+  \begin{tabular}{lcc}
+    \toprule
+    Optimizer & Learning rate & 最优测试准确率 \\
+    \midrule
+    Adam & 0.001 & \textbf{90.80\%} \\
+    SGD + Momentum (Nesterov) & 0.01 & 89.44\% \\
+    RMSprop & 0.001 & 86.03\% \\
+    AdamW & 0.001 & 89.99\% \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.8\linewidth]{task1_results/expD_optimizers/comparison.png}
+  \caption{Comparison of optimizers.}
+\end{figure}
+
+在当前实验配置下，Adam 取得最佳结果，并表现出较快且较稳定的早期收敛。AdamW 虽然在机制上更合理地解耦了权重衰减，但在当前超参数下并未超过 Adam；这说明优化器的理论优势并不必然自动转化为更好的测试性能。SGD with Momentum 的结果低于预期，反映出其对学习率、训练轮数与调度策略更加敏感。整体而言，这组实验说明优化器主要影响训练动态与收敛效率，而其对最终泛化性能的影响仍需在公平超参数比较下讨论。
+
+\subsection{Filter Visualization}
+
+为了揭示网络在浅层所学习到的视觉表征，本文对第一层卷积滤波器进行了可视化。
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.72\linewidth]{task1_results/filters_baseline.png}
+  \caption{Visualization of first-layer convolution filters.}
+\end{figure}
+
+从图中可以看到，第一层卷积核已学习出具有明确视觉含义的模式，包括方向性边缘检测器、颜色响应滤波器以及近似 Gabor 模式的纹理探测器。这说明模型并非仅仅依赖参数记忆，而是确实在浅层形成了可解释的低级视觉特征表征，从而满足了作业中 “reveal the insights of your network” 的要求。
+
+\subsection{Task 1 小结}
+
+\begin{table}[H]
+  \centering
+  \caption{Summary of Task 1 results.}
+  \begin{tabular}{lcc}
+    \toprule
+    实验方向 & 最佳配置 & 最优测试准确率 \\
+    \midrule
+    A: Filter / Channels & \texttt{channels=128} & \textbf{91.57\%} \\
+    B: Loss / Regularization & Label Smoothing + L2 & 90.54\% \\
+    C: Activation & GELU & 91.04\% \\
+    D: Optimizer & Adam & 90.80\% \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+综合所有实验，Task 1 的主要结论如下：
+\begin{enumerate}
+  \item 模型容量是影响性能的首要因素，提升通道数带来了最显著的测试准确率增益；
+  \item 平滑激活函数具有轻微但稳定的优势，GELU 与 SiLU 整体优于 ReLU；
+  \item 正则化能够改善泛化，但增益幅度有限；
+  \item Adam 是当前设置下最稳健的优化器选择。
+\end{enumerate}
+
+最终，Task 1 在官方测试集上达到的最佳准确率为 \textbf{91.57\%}，对应的最佳测试误差为 \textbf{8.43\%}。
+
+\section{Part II: Task 2 --- Batch Normalization}
+
+\subsection{研究动机}
+
+Batch Normalization（BN）是深度学习中最常用的训练稳定化技术之一。经验上，它通常能够加快收敛、提高最终精度，并在一定程度上缓解深层网络训练中的数值不稳定。然而，仅仅证明“加入 BN 后结果更好”并不足以回答更本质的问题：\textbf{BN 为什么能够改善优化过程？}
+
+因此，Task 2 被组织为两个层次：
+\begin{enumerate}
+  \item 在相同网络骨架下比较 VGG-A with BN 与 VGG-A without BN 的训练与测试表现；
+  \item 从损失景观和梯度稳定性的角度分析 BN 对优化几何性质的影响。
+\end{enumerate}
+
+这一组织方式使 Task 2 不仅停留在经验结果层面，也能够对 BN 的作用机制给出更具解释力的讨论。
+
+\subsection{Task 2 的网络结构与实验设置}
+
+为与作业说明保持一致，Task 2 采用 \textbf{VGG-A} 作为基准结构，而不是 Task 1 中的自定义 \texttt{MyCNN}。这里的目标不是追求最高分类精度，而是在统一骨架下尽可能隔离 BN 本身的作用。
+
+\begin{table}[H]
+  \centering
+  \caption{Architecture summary of VGG-A used in Task 2.}
+  \begin{tabular}{p{0.12\linewidth} p{0.63\linewidth} p{0.16\linewidth}}
+    \toprule
+    Stage & Layers & Output size \\
+    \midrule
+    1 & Conv2d$(3,64)$ $\rightarrow$ ReLU $\rightarrow$ MaxPool$(2)$ & $16 \times 16 \times 64$ \\
+    2 & Conv2d$(64,128)$ $\rightarrow$ ReLU $\rightarrow$ MaxPool$(2)$ & $8 \times 8 \times 128$ \\
+    3 & Conv2d$(128,256)$ $\rightarrow$ ReLU $\rightarrow$ Conv2d$(256,256)$ $\rightarrow$ ReLU $\rightarrow$ MaxPool$(2)$ & $4 \times 4 \times 256$ \\
+    4 & Conv2d$(256,512)$ $\rightarrow$ ReLU $\rightarrow$ Conv2d$(512,512)$ $\rightarrow$ ReLU $\rightarrow$ MaxPool$(2)$ & $2 \times 2 \times 512$ \\
+    5 & Conv2d$(512,512)$ $\rightarrow$ ReLU $\rightarrow$ Conv2d$(512,512)$ $\rightarrow$ ReLU $\rightarrow$ MaxPool$(2)$ & $1 \times 1 \times 512$ \\
+    Classifier & Linear$(512,512)$ $\rightarrow$ ReLU $\rightarrow$ Linear$(512,512)$ $\rightarrow$ ReLU $\rightarrow$ Linear$(512,10)$ & 10 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+对于 BN 版本，在每个卷积层后、ReLU 前插入一个 \texttt{BatchNorm2d} 层，即：
+\[
+\texttt{Conv2d} \rightarrow \texttt{BatchNorm2d} \rightarrow \texttt{ReLU}.
+\]
+
+\begin{table}[H]
+  \centering
+  \caption{Parameter comparison between VGG-A with and without BN.}
+  \begin{tabular}{lcc}
+    \toprule
+    指标 & VGG-A without BN & VGG-A with BN \\
+    \midrule
+    Trainable parameters & 9,750,922 & 9,756,426 \\
+    Extra BN parameters & 0 & 5,504 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+BN 引入的附加参数量相对于整体模型规模几乎可以忽略，因此后续性能差异不应被解释为“模型更大”，而应被解释为归一化机制对优化过程的影响。
+
+\subsection{Section 2.2: VGG-A with and without BN}
+
+\subsubsection{实验设置}
+
+\begin{table}[H]
+  \centering
+  \caption{Experimental setting for Section 2.2.}
+  \begin{tabular}{ll}
+    \toprule
+    超参数 & 取值 \\
+    \midrule
+    Optimizer & Adam \\
+    Learning rate & 0.001 \\
+    Loss function & CrossEntropyLoss \\
+    Batch size & 128 \\
+    Epochs & 25 \\
+    Random seed & 2020 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+与 Task 1 类似，Task 2 的评估集同样由 \texttt{train=False} 构造，因此实际对应 CIFAR-10 官方测试集。训练脚本中的 \texttt{val\_acc} 在本节中统一理解为测试准确率。
+
+\subsubsection{主要结果}
+
+\begin{table}[H]
+  \centering
+  \caption{Main comparison between VGG-A with and without BN.}
+  \begin{tabular}{lcc}
+    \toprule
+    指标 & VGG-A without BN & VGG-A with BN \\
+    \midrule
+    Best Train Accuracy & 97.77\% & \textbf{98.86\%} \\
+    Best Test Accuracy & 77.37\% & \textbf{83.62\%} \\
+    Final Train Loss & 0.0705 & \textbf{0.0383} \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.82\linewidth]{PJ2_2026/PJ2_2026/codes/VGG_BatchNorm/reports/figures/vgg_bn_comparison.png}
+  \caption{Training comparison of VGG-A with and without Batch Normalization.}
+\end{figure}
+
+\begin{table}[H]
+  \centering
+  \caption{Epoch-level comparison at representative epochs.}
+  \begin{tabular}{ccccc}
+    \toprule
+    Epoch & Train Loss (No BN) & Test Acc (No BN) & Train Loss (BN) & Test Acc (BN) \\
+    \midrule
+    1  & 1.7462 & 45.54\% & 1.3723 & 61.12\% \\
+    5  & 0.5992 & 75.30\% & 0.4292 & 77.88\% \\
+    10 & 0.2337 & 76.25\% & 0.1341 & 79.93\% \\
+    15 & 0.1214 & 76.77\% & 0.0649 & 82.28\% \\
+    20 & 0.0858 & 76.76\% & 0.0411 & 83.52\% \\
+    25 & 0.0705 & 76.58\% & 0.0383 & 83.52\% \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+该比较得到三个明确结论。第一，\textbf{BN 显著加快了收敛过程}：仅在第 1 个 epoch，加入 BN 的模型测试准确率就达到 61.12\%，明显高于不含 BN 的 45.54\%。第二，\textbf{BN 显著提高了最终测试性能}：最佳测试准确率由 77.37\% 提升至 83.62\%，增幅为 6.25 个百分点。第三，\textbf{BN 在一定程度上改善了泛化表现}：加入 BN 后，模型不仅训练损失更低，而且测试准确率也更高，说明 BN 的作用并非只是更快拟合训练集，而是改善了最终解的质量。
+
+\subsection{Section 2.3: How Does BN Help Optimization?}
+
+\subsubsection{方法概述}
+
+为了研究 BN 对优化过程的影响，本文采用多个学习率作为不同“步长”条件，分别训练相同架构的模型，并在每个训练 step 记录损失值和梯度范数。实验中使用的学习率集合为：
+\[
+[10^{-3},\; 2\times 10^{-3},\; 10^{-4},\; 5\times 10^{-4}].
+\]
+
+在相同步编号上，取不同学习率轨迹中的最大损失和最小损失，
+分别构造 \texttt{max\_curve} 与 \texttt{min\_curve}。
+二者之间的带状区域反映了在不同步长条件下损失变化的敏感程度；
+若带宽更窄，则意味着优化景观对步长扰动更不敏感，局部几何更平滑。
+
+\subsubsection{Loss Landscape / Variation of the Loss}
+
+\begin{table}[H]
+  \centering
+  \caption{Loss-band statistics for Section 2.3.}
+  \begin{tabular}{lcc}
+    \toprule
+    Model & Average Loss Band Width & Standard Deviation \\
+    \midrule
+    VGG-A without BN & 0.3295 & 0.1420 \\
+    VGG-A with BN & \textbf{0.1882} & 0.1960 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+引入 BN 后，平均损失带宽降低了 \textbf{42.9\%}。
+
+\begin{figure}[H]
+  \centering
+  \begin{subfigure}{0.48\linewidth}
+    \includegraphics[width=\linewidth]{PJ2_2026/PJ2_2026/codes/VGG_BatchNorm/reports/figures/loss_landscape_comparison.png}
+    \caption{Separated view}
+  \end{subfigure}
+  \begin{subfigure}{0.48\linewidth}
+    \includegraphics[width=\linewidth]{PJ2_2026/PJ2_2026/codes/VGG_BatchNorm/reports/figures/loss_landscape_overlay.png}
+    \caption{Overlay view}
+  \end{subfigure}
+  \caption{Loss landscape comparison with and without BN.}
+\end{figure}
+
+这一结果为“BN 使损失景观更平滑”的假设提供了较强支持。更窄的损失带宽意味着，在不同步长设定下，模型训练轨迹的损失变化更一致，优化器对局部曲率和不规则波动的敏感性下降。对于一阶优化方法而言，这意味着局部线性近似更可靠，因此更新步骤更不容易受到异常陡峭方向的干扰。该结论与 Santurkar 等人的观点一致，即 BN 通过改善优化几何而非仅仅通过减少内部协变量偏移来提升训练效果。
+
+\subsubsection{Gradient Predictiveness / Change of the Loss Gradient}
+
+\begin{table}[H]
+  \centering
+  \caption{Gradient-band statistics for Section 2.3.}
+  \begin{tabular}{lcc}
+    \toprule
+    Model & Average Gradient Band Width & Standard Deviation \\
+    \midrule
+    VGG-A without BN & 4.5771 & 2.2199 \\
+    VGG-A with BN & 7.0534 & 2.6497 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.8\linewidth]{PJ2_2026/PJ2_2026/codes/VGG_BatchNorm/reports/figures/gradient_predictiveness.png}
+  \caption{Gradient variation across learning-rate trajectories.}
+\end{figure}
+
+这一指标的原始结果并未呈现出与预期完全一致的方向：BN 模型反而表现出更大的梯度带宽。这一现象可以从方法论角度加以理解：当前实现记录的是\textbf{不同学习率轨迹下的绝对梯度范数变化}，而不是在同一参数点附近对局部梯度可预测性的严格测量。由于不同轨迹可能对应完全不同的参数尺度和优化阶段，绝对梯度带宽容易受到训练路径差异的干扰——例如，高学习率轨迹在初期可能产生更大的梯度，而这并不直接意味着梯度不可预测。因此，本文将该跨轨迹梯度带宽结果视为一种参考性证据，但不以其作为判断 BN 优化效果的主要依据。更严格的梯度可预测性分析应当在同一参数点附近以局部扰动方式进行，这正是下一节的内容。
+
+\subsubsection{Maximum Difference in Gradient over the Distance}
+
+作业在 Section 2.3 中还明确要求测量 \textbf{maximum difference in gradient over the distance}。从优化角度看，该指标对应于如下形式的距离归一化梯度变化：
+\[
+L(\varepsilon) = \max_{\|\delta\|=\varepsilon} \frac{\|g(\theta+\delta)-g(\theta)\|}{\|\delta\|}.
+\]
+
+其中 $\theta$ 表示已训练模型在特定 checkpoint 的参数位置，$\delta$ 是在该点附近沿随机方向施加的小扰动，$\varepsilon$ 控制扰动步长。当该比值较小时，意味着梯度在当地附近变化缓慢，一阶泰勒近似的可靠性更高；反之则意味着损失景观在该点存在尖锐弯曲，优化步骤更容易偏离预期方向。因此，该指标比跨轨迹的绝对梯度波动更严格、更直接地与局部梯度 Lipschitz 性和优化几何平滑性挂钩。
+
+\textbf{实验方法。} 本文采用以下流程对两个 Section 2.2 中训练得到的最优模型分别进行局部梯度距离分析：
+
+\begin{enumerate}
+  \item 从训练集中固定一个 batch size 为 256 的子集，保证所有测量在相同数据上完成；
+  \item 加载 Section 2.2 训练得到的最优模型权重；
+  \item 对每个模型，计算基线梯度 $g(\theta)$（全参数梯度向量的 L2 范数）；
+  \item 生成 5 个随机高斯方向，在每个方向上进行归一化得到单位向量 $d$；
+  \item 在 7 个对数间隔的扰动尺度 $\varepsilon \in [10^{-4}, 5\times10^{-4}, 10^{-3}, 5\times10^{-3}, 10^{-2}, 5\times10^{-2}, 10^{-1}]$ 上，分别构造 $\theta+\delta = \theta + \varepsilon \cdot d$，计算 $g(\theta+\delta)$，并记录比率 $\|g(\theta+\delta)-g(\theta)\| / \varepsilon$；
+  \item 对每个 $\varepsilon$，取 5 个方向上的均值和最大值分别作为该尺度下的平均与最差梯度 Lipschitz 比的估计。
+\end{enumerate}
+
+该实验在 VGG-A with BN 与 VGG-A without BN 两个模型上以完全相同的数据、随机种子和超参数完成，确保公平对比。
+
+\textbf{主要结果。}
+
+\begin{table}[H]
+  \centering
+  \caption{Maximum difference in gradient over distance — detailed results.}
+  \begin{tabular}{ccccc}
+    \toprule
+    $\varepsilon$ (扰动范数) & BN 平均比 & BN 最大比 & 无 BN 平均比 & 无 BN 最大比 \\
+    \midrule
+    $10^{-4}$ & 21.16 & 23.64 & 166.18 & 250.18 \\
+    $5\times10^{-4}$ & 6.88 & 8.06 & 46.76 & 52.98 \\
+    $10^{-3}$ & 3.38 & 4.13 & 20.87 & 21.63 \\
+    $5\times10^{-3}$ & 1.67 & 2.09 & 4.66 & 5.65 \\
+    $10^{-2}$ & 0.79 & 1.14 & 2.71 & 3.56 \\
+    $5\times10^{-2}$ & 0.38 & 0.47 & 1.21 & 1.73 \\
+    $10^{-1}$ & 0.26 & 0.38 & 0.96 & 1.30 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\begin{table}[H]
+  \centering
+  \caption{Aggregate gradient Lipschitz statistics.}
+  \begin{tabular}{lccc}
+    \toprule
+    指标 & VGG-A without BN & VGG-A with BN & BN 带来的降低 \\
+    \midrule
+    各 $\varepsilon$ 平均比率的均值 & 34.76 & 4.93 & \textbf{85.8\%} \\
+    全尺度全方向最差值 & 250.18 & 23.64 & \textbf{90.6\%} \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\begin{figure}[H]
+  \centering
+  \begin{subfigure}{0.48\linewidth}
+    \includegraphics[width=\linewidth]{PJ2_2026/PJ2_2026/codes/VGG_BatchNorm/reports/figures/gradient_lipschitz_comparison.png}
+    \caption{Mean and worst-case comparison}
+  \end{subfigure}
+  \begin{subfigure}{0.48\linewidth}
+    \includegraphics[width=\linewidth]{PJ2_2026/PJ2_2026/codes/VGG_BatchNorm/reports/figures/gradient_lipschitz_overlay.png}
+    \caption{Overlay comparison}
+  \end{subfigure}
+  \caption{Gradient Lipschitz comparison — BN significantly reduces the gradient variation over distance.}
+\end{figure}
+
+完整数据见 {\small\path{PJ2_2026/PJ2_2026/codes/VGG_BatchNorm/reports/results/gradient_lipschitz_results.txt}}。
+
+\textbf{分析。} 该实验的结果非常清晰，且与 Santurkar et al.\ (2018) 的理论预测高度一致：
+
+第一，\textbf{BN 显著降低了梯度 Lipschitz 常数。} 在所有 7 个测试尺度上，BN 模型的平均梯度比和最大梯度比均远低于无 BN 模型。从聚合统计看，BN 使平均梯度 Lipschitz 降低了 \textbf{85.8\%}，使最差情况降低了 \textbf{90.6\%}。这意味着在 BN 的参数空间中，梯度沿任意方向的变化都远更加温和。
+
+第二，\textbf{该优势在微扰动尺度上尤为突出。} 在 $\varepsilon=10^{-4}$ 处，无 BN 模型的梯度比高达 166.18，而 BN 模型仅为 21.16——差距近一个数量级。这表明无 BN 模型中存在大量局部尖锐方向，即使参数仅发生微小变化，梯度也会剧烈波动；相比之下，BN 模型的梯度场更为平滑且方向一致。
+
+第三，\textbf{这一结果直接回答了``BN 如何帮助优化''的问题。} 一阶优化方法（如梯度下降、Adam 等）的核心前提是局部线性近似的可靠性——如果梯度在一步之内就大幅改变，那么沿负梯度方向更新并不保证损失下降。BN 通过降低梯度对参数扰动的敏感性，使局部一步近似更准确，从而提高了每一步更新的质量和预期的下降量。这与损失带宽分析中``损失带宽更窄''（降低 42.9\%）的发现形成了完整的证据链：\textbf{BN 同时平滑了损失函数本身和其导数的行为，从根本上改善了一阶优化方法的有效性和稳定性。}
+
+综上，本实验以局部扰动的严格方法完整满足了作业 Section 2.3 中关于第三项指标的要求，并与前两项指标的分析结果相互印证，共同支持了``BN 通过改善优化景观几何性质来帮助训练''的核心结论。
+
+\subsubsection{Per-Learning-Rate Loss Statistics}
+
+\begin{table}[H]
+  \centering
+  \caption{Per-learning-rate loss statistics.}
+  \begin{tabular}{ccccc}
+    \toprule
+    Learning rate & Mean Loss (No BN) & Std (No BN) & Mean Loss (BN) & Std (BN) \\
+    \midrule
+    $10^{-3}$ & 0.3406 & 0.4149 & 0.2358 & 0.3294 \\
+    $2\times10^{-3}$ & 0.5894 & 0.4661 & 0.3343 & 0.4675 \\
+    $10^{-4}$ & 0.3841 & 0.4756 & 0.1822 & 0.2880 \\
+    $5\times10^{-4}$ & 0.2740 & 0.4072 & 0.2014 & 0.2860 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+在所有测试学习率下，加入 BN 的模型都取得了更低的平均损失，并且大多数情况下损失波动也更小。这进一步表明，BN 不仅改善了单一超参数下的训练结果，也提升了模型对学习率选择的鲁棒性。
+
+\subsection{Task 2 小结}
+
+Task 2 的结论可以概括为以下五点，其中前三项来自 Section 2.2 和 Section 2.3 的经验对比，后两项来自局部梯度分析的严格测量：
+
+\begin{enumerate}
+  \item \textbf{BN 显著提高了测试准确率}：在 VGG-A 骨架下，最佳测试准确率由 77.37\% 提升至 83.62\%，增幅达 6.25 个百分点；
+  \item \textbf{BN 明显加快了收敛}：训练初期即出现大幅领先（第 1 epoch：61.12\% vs.\ 45.54\%），说明 BN 从优化一开始就显著改善了训练动态；
+  \item \textbf{BN 使损失景观更平滑（损失带宽分析）}：在多学习率轨迹下，BN 模型的平均损失带宽降低了 42.9\%（0.3295 $\rightarrow$ 0.1882），支持了``BN 使损失函数局部 Lipschitz 性更强''的解释；
+  \item \textbf{BN 大幅降低了梯度 Lipschitz 常数（局部距离归一化梯度差）}：在同一参数点附近施加局部扰动后，BN 模型在各尺度上的梯度-距离比均远低于无 BN 模型，平均降低幅度达到 \textbf{85.8\%}，最差情况降低 \textbf{90.6\%}。该指标是 Section 2.3 要求的第三项严格测量，其结果直接证明 BN 使梯度场的局部可预测性显著增强；
+  \item \textbf{BN 同时平滑了损失函数及其导数}：综合损失带宽（降低 42.9\%）与梯度 Lipschitz（降低 85.8\%）两项指标，可以得出一个比``BN 加速训练''更深刻的结论：\textbf{BN 通过重塑优化景观的几何性质——使损失函数更平滑、梯度场更可预测——从根本上改善了一阶优化方法的有效性和稳定性。}这一结论与 Santurkar et al.\ (2018) 的理论分析和实证发现高度一致。
+\end{enumerate}
+
+\section{总结与讨论}
+
+综合 Task 1 与 Task 2，可以得到两个层面的结论。
+
+首先，在 \textbf{CIFAR-10 图像分类性能} 层面，Task 1 表明网络容量仍然是影响结果的主导因素。通过增加通道数、选择更平滑的激活函数并结合适度正则化，本文构建的 \texttt{MyCNN} 在官方测试集上达到了 \textbf{91.57\%} 的最佳准确率，对应 \textbf{8.43\%} 的测试误差。相比之下，优化器和损失函数的调整虽然会影响训练行为，但对最终性能的贡献幅度弱于结构和容量设计。
+
+其次，在 \textbf{训练机理解释} 层面，Task 2 从三个互补维度系统性地分析了 BN 对优化过程的影响：
+
+\begin{itemize}
+  \item \textbf{性能层面}：BN 将 VGG-A 在 CIFAR-10 上的最佳测试准确率从 77.37\% 提升至 83.62\%（+6.25 pp），并显著加快早期收敛速度。
+  \item \textbf{损失景观层面}：多学习率轨迹分析显示，BN 使平均损失带宽降低了 \textbf{42.9\%}，说明损失函数本身的局部平滑性得到增强。
+  \item \textbf{梯度层面}：局部距离归一化梯度差分析表明，BN 使梯度 Lipschitz 常数平均降低了 \textbf{85.8\%}，最差情况降低了 \textbf{90.6\%}。这是 Section 2.3 要求的三项指标中最严格的一项，其结果清晰地说明 BN 使梯度场变得更加可预测。
+\end{itemize}
+
+这三项证据构成了一个完整的分析链条：BN 不仅使损失函数更平滑，更关键的是使其导数（即梯度）在局部范围内的变化幅度大幅减小。对于依赖一阶局部近似的梯度下降类算法而言，这意味着每一步更新的方向更可靠、预期的损失下降更有可能兑现——这正是 BN 能够在经验上``加速训练、提高精度''的深层优化几何原因。该结论与 Santurkar et al.\ (2018) 的核心论点高度一致，也说明理解优化技术的机制比单纯追求数值提升具有更长远的价值。
+
+需要强调的是，Task 1 与 Task 2 的最优精度不应直接横向比较。Task 1 使用的是自定义 \texttt{MyCNN}，训练 50 个 epoch，并以性能优化为目标；Task 2 使用的是 VGG-A 骨架，训练 25 个 epoch，目标是隔离并分析 BN 的作用。因此，Task 2 的主要贡献在于解释 BN，而不是追求高于 Task 1 的最终分类精度。
+
+本文存在一点值得在正式提交中说明的方法论局限：当前 Task 1 和 Task 2 的脚本均直接使用 \texttt{train=False} 的官方测试集作为训练过程中的评估集（训练日志中的 \texttt{val\_acc} 实际对应测试准确率）。更严格的实验协议应当从训练集内部划分独立验证集用于超参数调优和模型选择，仅在最终阶段报告测试集结果。尽管如此，由于所有对比实验均在同一评估协议下完成，各组之间的相对比较仍然有效。
+
+综合 Task 1 与 Task 2 的全部实验与分析，本报告的核心结论可以概括为：\textbf{模型结构设计（特别是网络容量）决定了性能上限，而 Batch Normalization 通过同时平滑损失景观与降低梯度 Lipschitz 常数，从根本上改善了一阶优化方法的有效性和稳定性，从而显著提升了深层网络的训练效率与测试表现。}
+
+\section{附录：提交材料与文件位置}
+
+\subsection{必交材料检查表}
+
+\begin{itemize}
+  \item 姓名：需填写
+  \item 学号：需填写
+  \item 代码仓库链接：需填写实际 GitHub 地址
+  \item 数据集链接：已提供官方 CIFAR-10 地址
+  \item 训练模型权重链接：需填写实际可访问下载地址
+\end{itemize}
+
+\subsection{本地结果文件位置}
+
+\begin{itemize}
+  \item Task 1 最优模型（channels=128）：\path{task1_results/expA_channels/best_model_128.pth}
+  \item Task 1 基线模型：\path{task1_results/best_model.pth}
+  \item Task 2 最优 BN 模型：{\small\path{PJ2_2026/PJ2_2026/codes/VGG_BatchNorm/reports/models/best_VGG_A_BatchNorm_with_BN.pth}}
+  \item Task 2 无 BN 对照模型：{\small\path{PJ2_2026/PJ2_2026/codes/VGG_BatchNorm/reports/models/best_VGG_A_without_BN.pth}}
+  \item Task 2 梯度距离分析脚本：{\small\path{PJ2_2026/PJ2_2026/codes/VGG_BatchNorm/gradient_distance_analysis.py}}
+  \item Task 2 梯度 Lipschitz 结果：{\small\path{PJ2_2026/PJ2_2026/codes/VGG_BatchNorm/reports/results/gradient_lipschitz_results.txt}}
+  \item Task 2 新增图表：{\small\path{.../reports/figures/gradient_lipschitz_comparison.png}}、{\small\path{.../reports/figures/gradient_lipschitz_overlay.png}}
+\end{itemize}
+
+\begin{thebibliography}{9}
+
+\bibitem{pytorch_cifar}
+PyTorch Team.
+\newblock \emph{Training a Classifier}.
+\newblock \url{https://pytorch.org/tutorials/beginner/blitz/cifar10_tutorial.html}
+
+\bibitem{cifar10}
+Alex Krizhevsky and Geoffrey Hinton.
+\newblock \emph{Learning Multiple Layers of Features from Tiny Images}.
+\newblock 2009.
+
+\bibitem{vgg}
+Karen Simonyan and Andrew Zisserman.
+\newblock Very Deep Convolutional Networks for Large-Scale Image Recognition.
+\newblock In \emph{ICLR}, 2015.
+
+\bibitem{bn}
+Sergey Ioffe and Christian Szegedy.
+\newblock Batch Normalization: Accelerating Deep Network Training by Reducing Internal Covariate Shift.
+\newblock In \emph{ICML}, 2015.
+
+\bibitem{santurkar}
+Shibani Santurkar, Dimitris Tsipras, Andrew Ilyas, and Aleksander Madry.
+\newblock How Does Batch Normalization Help Optimization?
+\newblock In \emph{NeurIPS}, 2018.
+
+\bibitem{adam}
+Diederik P. Kingma and Jimmy Ba.
+\newblock Adam: A Method for Stochastic Optimization.
+\newblock In \emph{ICLR}, 2015.
+
+\end{thebibliography}
+
+\end{document}

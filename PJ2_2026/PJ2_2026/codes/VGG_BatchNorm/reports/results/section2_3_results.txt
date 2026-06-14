@@ -1,0 +1,36 @@
+============================================================
+  Section 2.3: Loss Landscape Analysis
+============================================================
+
+Learning rates used: [1e-3, 2e-3, 1e-4, 5e-4]
+Epochs per run: 25
+Optimizer: Adam
+
+------------------------------------------------------------
+  Loss Landscape Smoothness (Lipschitzness)
+------------------------------------------------------------
+Model                                   Avg Band Width
+----------------------------------- ------------------
+VGG_A (without BN)                        0.329486 ± 0.141973
+VGG_A_BatchNorm (with BN)                 0.188158 ± 0.196020
+
+  Interpretation: Smaller band width → smoother loss landscape.
+  BN should significantly reduce the band width.
+
+------------------------------------------------------------
+  Gradient Predictiveness
+------------------------------------------------------------
+Model                                  Avg Grad Band Width
+----------------------------------- ----------------------
+VGG_A (without BN)                            4.577095 ± 2.219884
+VGG_A_BatchNorm (with BN)                     7.053406 ± 2.649698
+
+  Interpretation: Smaller gradient band width → better gradient predictiveness.
+  BN should make gradients more predictable across different step sizes.
+
+------------------------------------------------------------
+  Cross-reference: Best Validation Accuracy (from Section 2.2)
+------------------------------------------------------------
+  VGG_A (without BN): 77.37%
+  VGG_A_BatchNorm (with BN): 83.62%
+
