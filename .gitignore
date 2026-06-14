@@ -29,3 +29,4 @@ Thumbs.db
 # Jupyter checkpoints
 .ipynb_checkpoints/
 Project1-2026/
+model_weights/
